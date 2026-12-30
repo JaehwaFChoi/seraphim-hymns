@@ -97,24 +97,24 @@
         <div class="planner-head">
           <div>
             <h2>주일 전례 NOTE 자동 정리</h2>
-            <p class="planner-sub">지휘자 NOTE는 공유 Google 시트에서 읽어 옵니다. 이 탭을 열면 다가오는 주일의 전례 일정·담당자·성가 자료가 자동으로 표시됩니다.</p>
+            <p class="planner-sub">지휘자 NOTE는 공유 Google 시트에서 읽어 옵니다. 이 탭을 열면 오늘 이후 가장 가까운 미사의 전례 일정·담당자·성가 자료가 자동으로 표시됩니다.</p>
           </div>
         </div>
         <div class="planner-toolbar">
-          <button type="button" class="action-btn primary" id="checkThisWeek">이번 주 확인하기</button>
+          <button type="button" class="action-btn primary" id="checkThisWeek">다가오는 미사 확인하기</button>
         </div>
         <div class="saved-banner">
           <div><span class="saved-badge" id="savedStateBadge">불러오기 전</span> <span id="savedTimestamp">Google 시트의 NOTE를 아직 불러오지 않았습니다.</span></div>
         </div>
         <div class="date-badges">
           <div class="date-badge">오늘<b id="plannerToday">날짜 계산 중</b></div>
-          <div class="date-badge">다가오는 주일<b id="plannerSunday">날짜 계산 중</b></div>
+          <div class="date-badge">다가오는 미사<b id="plannerNext">날짜 계산 중</b></div>
         </div>
-        <div class="parser-help">인식 규칙: <code>■ MM/DD (전례명)</code>으로 날짜별 구간을 나누고, 그 다음의 <code>이름1 / 이름2</code>를 각각 화답송·알렐루야 담당자로 읽습니다. 성가 번호는 <code>입당:</code>, <code>봉헌:</code>, <code>성체:</code>, <code>파견:</code> 뒤의 숫자를 추출합니다. 연도가 생략되면 오늘을 기준으로 가장 가까운 일요일 날짜의 연도를 자동 추정합니다.</div>
-        <div id="plannerStatus" class="planner-status" aria-live="polite">‘이번 주 확인하기’를 누르면 Google 시트의 최신 NOTE를 불러옵니다.</div>
+        <div class="parser-help">인식 규칙: <code>■ MM/DD (전례명)</code>으로 날짜별 구간을 나누고, 그 다음의 <code>이름1 / 이름2</code>를 각각 화답송·알렐루야 담당자로 읽습니다. 성가 번호는 <code>입당:</code>, <code>봉헌:</code>, <code>성체:</code>(또는 <code>영성체:</code>), <code>구유경배:</code>, <code>파견:</code> 뒤의 숫자를 추출합니다. 연도가 생략되면 오늘과 가장 가까운 날짜가 되도록 연도를 자동 추정합니다.</div>
+        <div id="plannerStatus" class="planner-status" aria-live="polite">‘다가오는 미사 확인하기’를 누르면 Google 시트의 최신 NOTE를 불러옵니다.</div>
       </div>
       <div id="plannerOutput" class="planner-panel">
-        <div class="empty-state"><div class="symbol">♬</div><b>주일 전례 자료가 여기에 표시됩니다</b><p>‘이번 주 확인하기’를 누르면 다가오는 주일의 성가 번호별 반주음악, 합창자료, 악보, S/A/T/B YouTube 링크를 표시합니다.</p></div>
+        <div class="empty-state"><div class="symbol">♬</div><b>주일 전례 자료가 여기에 표시됩니다</b><p>‘다가오는 미사 확인하기’를 누르면 가장 가까운 미사의 성가 번호별 반주음악, 합창자료, 악보, S/A/T/B YouTube 링크를 표시합니다.</p></div>
       </div>
     </div>
   </section>
@@ -209,7 +209,7 @@ function doSearch(nextQuery){
 }
 
 // -------------------- 주일 전례 NOTE parser & localStorage 관리자 --------------------
-const LITURGY_CATEGORIES = ['입당','봉헌','성체','파견'];
+const LITURGY_CATEGORIES = ['입당','봉헌','성체','구유경배','파견'];
 const NOTE_SHEET_ID = '1tE4asVFGM3JFaEViW4NnRAtUQn5p6PVtLdPOl2MJ5Kg';
 const NOTE_SHEET_CSV_URL = `https://docs.google.com/spreadsheets/d/${NOTE_SHEET_ID}/gviz/tq?tqx=out:csv&headers=0`;
 const NOTE_CACHE_KEY = 'seraphim_sunday_note_sheet_cache';
@@ -217,35 +217,24 @@ let noteEntries = [];
 let noteLoading = false;
 
 function localDate(y,m,d){const x=new Date(y,m-1,d,12,0,0,0);return x.getFullYear()===y&&x.getMonth()===m-1&&x.getDate()===d?x:null;}
-function getNextSunday(base=new Date()){
-  const d=new Date(base.getFullYear(),base.getMonth(),base.getDate(),12,0,0,0);
-  const offset=(7-d.getDay())%7;
-  d.setDate(d.getDate()+offset);
-  return d;
-}
 function fmtKoreanDate(d, includeWeekday=true){
   return new Intl.DateTimeFormat('ko-KR',{year:'numeric',month:'long',day:'numeric',...(includeWeekday?{weekday:'long'}:{})}).format(d);
+}
+function emptySongs(){return Object.fromEntries(LITURGY_CATEGORIES.map(c=>[c,[]]));}
+function findNextMass(entries,base=new Date()){
+  const start=new Date(base.getFullYear(),base.getMonth(),base.getDate()).getTime();
+  return entries.filter(e=>e.date&&e.date.getTime()>=start).sort((a,b)=>a.date-b.date)[0]||null;
 }
 function inferNoteDate(month,day,explicitYear){
   if(explicitYear) return {date:localDate(explicitYear,month,day),inferred:false,rule:'명시 연도'};
   const today=new Date();
   const candidates=[];
-  for(let y=today.getFullYear()-1;y<=today.getFullYear()+3;y++){
-    const d=localDate(y,month,day);
-    if(d && d.getDay()===0) candidates.push(d);
+  for(let y=today.getFullYear()-1;y<=today.getFullYear()+1;y++){
+    const d=localDate(y,month,day);if(d)candidates.push(d);
   }
-  const target=today.getTime();
-  const daysFrom=(d)=>Math.abs(d.getTime()-target);
-  if(candidates.length){
-    candidates.sort((a,b)=>daysFrom(a)-daysFrom(b));
-    return {date:candidates[0],inferred:true,rule:'가장 가까운 일요일로 연도 추정'};
-  }
-  const fallback=[];
-  for(let y=today.getFullYear()-1;y<=today.getFullYear()+3;y++){
-    const d=localDate(y,month,day);if(d)fallback.push(d);
-  }
-  fallback.sort((a,b)=>daysFrom(a)-daysFrom(b));
-  return {date:fallback[0]||null,inferred:true,rule:'가장 가까운 날짜로 연도 추정'};
+  const daysFrom=(d)=>Math.abs(d.getTime()-today.getTime());
+  candidates.sort((a,b)=>daysFrom(a)-daysFrom(b));
+  return {date:candidates[0]||null,inferred:true,rule:'오늘과 가장 가까운 날짜로 연도 추정'};
 }
 function parseSongNumbers(text){
   const found=(String(text||'').match(/\d{1,3}/g)||[]).map(Number);
@@ -254,7 +243,7 @@ function parseSongNumbers(text){
 function parseConductorNote(text){
   const lines=String(text||'').replace(/\r/g,'').split('\n');
   const entries=[];let current=null;
-  const finish=()=>{if(current){current.people=current.people||[];current.songs=current.songs||{입당:[],봉헌:[],성체:[],파견:[]};entries.push(current);current=null;}};
+  const finish=()=>{if(current){current.people=current.people||[];current.songs=current.songs||emptySongs();entries.push(current);current=null;}};
   for(const rawLine of lines){
     const line=rawLine.trim();
     if(!line) continue;
@@ -264,12 +253,12 @@ function parseConductorNote(text){
       const explicitYear=header[1]?Number(header[1]):null;
       const month=Number(header[2]), day=Number(header[3]);
       const inferred=inferNoteDate(month,day,explicitYear);
-      current={date:inferred.date,month,day,explicitYear,inferredYear:inferred.inferred,dateRule:inferred.rule,occasion:(header[4]||'').trim(),people:[],songs:{입당:[],봉헌:[],성체:[],파견:[]}};
+      current={date:inferred.date,month,day,explicitYear,inferredYear:inferred.inferred,dateRule:inferred.rule,occasion:(header[4]||'').trim(),people:[],songs:emptySongs()};
       continue;
     }
     if(!current) continue;
-    const category=line.match(/^[-–—•·]\s*(입당|봉헌|성체|파견)\s*[:：]\s*(.*)$/);
-    if(category){current.songs[category[1]]=parseSongNumbers(category[2]);continue;}
+    const category=line.match(/^[-–—•·]\s*(입당|봉헌|영성체|성체|구유\s*경배|파견)\s*[:：]\s*(.*)$/);
+    if(category){const key=category[1]==='영성체'?'성체':category[1].replace(/\s/g,'');current.songs[key]=parseSongNumbers(category[2]);continue;}
     if(current.people.length===0 && line.includes('/') && !/^[-–—•·]/.test(line)){
       const names=line.split('/').map(v=>v.trim()).filter(Boolean);
       if(names.length>=2) current.people=[names[0],names[1]];
@@ -341,12 +330,11 @@ function renderParsedEntryList(entries, activeDate){
 }
 function renderSundayOutput(entries){
   const today=new Date();
-  const sunday=getNextSunday(today);
   const todayText=fmtKoreanDate(today);
-  const sundayText=fmtKoreanDate(sunday);
+  const match=findNextMass(entries,today);
+  const nextText=match?fmtKoreanDate(match.date):'일정 없음';
   $('plannerToday').textContent=todayText;
-  $('plannerSunday').textContent=sundayText;
-  const match=entries.find(e=>e.date&&e.date.toDateString()===sunday.toDateString());
+  $('plannerNext').textContent=nextText;
   const status=$('plannerStatus');
   if(match){
     const people=match.people||[];
@@ -355,18 +343,18 @@ function renderSundayOutput(entries){
       if(!nums.length)return '';
       return `<section class="liturgy-group"><h3>${cat} <span style="font-size:11px;color:var(--muted);font-weight:500">${nums.length}곡</span></h3><div class="liturgy-song-grid">${nums.map(renderPlannerSong).join('')}</div></section>`;
     }).join('');
-    $('plannerOutput').innerHTML=`<div class="weekly-heading"><div><div class="eyebrow">UPCOMING SUNDAY · ${sunday.getFullYear()}</div><h2>${esc(sundayText)}</h2><p>${esc(match.occasion||'전례명 미기재')} ${match.inferredYear?'· 연도 자동 추정':''}</p></div><span class="status">NOTE 일치 일정 ${match.inferredYear?'· 연도 추정':'· 연도 명시'}</span></div>
+    $('plannerOutput').innerHTML=`<div class="weekly-heading"><div><div class="eyebrow">NEXT MASS · ${match.date.getFullYear()}</div><h2>${esc(nextText)}</h2><p>${esc(match.occasion||'전례명 미기재')} ${match.inferredYear?'· 연도 자동 추정':''}</p></div><span class="status">가장 가까운 미사 ${match.inferredYear?'· 연도 추정':'· 연도 명시'}</span></div>
       <div class="responsible-grid"><div class="responsible"><small>화답송 담당 · 첫 번째 이름</small><b>${esc(people[0]||'미기재')}</b></div><div class="responsible"><small>알렐루야 담당 · 두 번째 이름</small><b>${esc(people[1]||'미기재')}</b></div></div>
       ${groups||'<div class="no-schedule">이 날짜의 NOTE에서 입당·봉헌·성체·파견 성가 번호를 찾지 못했습니다.</div>'}
-      ${renderParsedEntryList(entries,sunday)}`;
+      ${renderParsedEntryList(entries,match.date)}`;
     status.className='planner-status success';
-    status.textContent=`${sundayText} 일정과 NOTE의 날짜가 일치했습니다. 전례 담당자와 성가 번호를 추출하고 기존 성가 DB 자료를 연결했습니다.`;
+    status.textContent=`NOTE에서 가장 가까운 미사(${nextText})를 표시합니다.`;
   }else{
-    $('plannerOutput').innerHTML=`<div class="weekly-heading"><div><div class="eyebrow">UPCOMING SUNDAY</div><h2>${esc(sundayText)}</h2><p>이 날짜의 성가 자료를 표시할 NOTE 일정이 없습니다.</p></div><span class="status">일정 미발견</span></div>
-      <div class="no-schedule"><b style="display:block;color:var(--ink);margin-bottom:5px">NOTE에서 ${esc(sundayText)} 일정을 찾지 못했습니다.</b>아래에서 추출된 날짜들을 확인하세요. 날짜에 연도가 없으면 오늘을 기준으로 가장 가까운 일요일이 되도록 연도를 추정합니다. 다가오는 주일 일정이 포함된 최신 NOTE를 Google 시트에 붙여넣으면 해당 성가의 음원·악보·YouTube 링크가 자동으로 표시됩니다.</div>
+    $('plannerOutput').innerHTML=`<div class="weekly-heading"><div><div class="eyebrow">NEXT MASS</div><h2>예정된 미사 일정이 없습니다</h2><p>NOTE에 오늘 이후 날짜가 없습니다.</p></div><span class="status">일정 미발견</span></div>
+      <div class="no-schedule">지난 일정은 아래에서 볼 수 있습니다.</div>
       ${renderParsedEntryList(entries,null)}`;
     status.className='planner-status warn';
-    status.textContent=entries.length?`NOTE에서 ${entries.length}개 날짜를 추출했지만 다가오는 주일(${sundayText})과 일치하는 일정은 없습니다.`:'날짜별 일정 제목(■ 날짜) 형식을 찾지 못했습니다. NOTE 형식을 확인해 주세요.';
+    status.textContent=entries.length?`NOTE에서 ${entries.length}개 날짜를 추출했지만 오늘 이후의 미사 일정은 없습니다.`:'날짜별 일정 제목(■ 날짜) 형식을 찾지 못했습니다. NOTE 형식을 확인해 주세요.';
   }
   $('plannerOutput').querySelectorAll('[data-entry-index]').forEach(btn=>btn.addEventListener('click',()=>{
     const entry=entries[Number(btn.dataset.entryIndex)];
@@ -385,7 +373,7 @@ function renderSelectedNoteEntry(entry,allEntries){
   $('plannerOutput').innerHTML=`<div class="weekly-heading"><div><div class="eyebrow">PARSED NOTE PREVIEW</div><h2>${esc(d?fmtKoreanDate(d):`${entry.month}/${entry.day}`)}</h2><p>${esc(entry.occasion||'전례명 미기재')} · 과거/다른 날짜 미리보기</p></div><span class="status">전체 NOTE 일정 미리보기</span></div>
     <div class="responsible-grid"><div class="responsible"><small>화답송 담당 · 첫 번째 이름</small><b>${esc(people[0]||'미기재')}</b></div><div class="responsible"><small>알렐루야 담당 · 두 번째 이름</small><b>${esc(people[1]||'미기재')}</b></div></div>
     ${groups||'<div class="no-schedule">성가 번호를 추출하지 못했습니다.</div>'}
-    <div class="planner-actions"><button class="action-btn" type="button" id="backUpcoming">다가오는 주일로 돌아가기</button></div>`;
+    <div class="planner-actions"><button class="action-btn" type="button" id="backUpcoming">가장 가까운 미사로 돌아가기</button></div>`;
   $('backUpcoming').addEventListener('click',()=>renderSundayOutput(allEntries));
 }
 async function handleCheckThisWeek(){
@@ -393,7 +381,7 @@ async function handleCheckThisWeek(){
   noteLoading=true;
   const today=new Date();
   $('plannerToday').textContent=fmtKoreanDate(today);
-  $('plannerSunday').textContent=fmtKoreanDate(getNextSunday(today));
+  $('plannerNext').textContent='확인 중';
   $('plannerStatus').className='planner-status';
   $('plannerStatus').textContent='Google 시트에서 NOTE를 불러오는 중입니다…';
   let raw='',fromCache=null,failure=null;
@@ -409,7 +397,7 @@ async function handleCheckThisWeek(){
   if(failure&&!fromCache){
     setNoteMeta('불러오기 실패','Google 시트에 연결하지 못했습니다.');
     $('plannerStatus').className='planner-status warn';
-    $('plannerStatus').textContent=`Google 시트의 NOTE를 불러오지 못했습니다 (${failure.message}). 인터넷 연결을 확인한 뒤 ‘이번 주 확인하기’를 다시 눌러 주세요.`;
+    $('plannerStatus').textContent=`Google 시트의 NOTE를 불러오지 못했습니다 (${failure.message}). 인터넷 연결을 확인한 뒤 ‘다가오는 미사 확인하기’를 다시 눌러 주세요.`;
     $('plannerOutput').innerHTML='<div class="no-schedule"><b style="display:block;color:var(--ink);margin-bottom:5px">NOTE를 불러오지 못했습니다.</b>이 페이지가 외부 연결을 막는 환경(예: 미리보기 창)에서 열려 있으면 Google 시트를 읽을 수 없습니다. 웹사이트 주소로 열었는데도 계속되면 관리자에게 시트 공유 설정을 확인해 달라고 알려 주세요.</div>';
     return;
   }
@@ -431,7 +419,7 @@ function switchAppTab(which){
   $('tabSunday').classList.toggle('active',sunday);
   $('tabHymn').setAttribute('aria-selected',String(!sunday));
   $('tabSunday').setAttribute('aria-selected',String(sunday));
-  if(sunday){const today=new Date();$('plannerToday').textContent=fmtKoreanDate(today);$('plannerSunday').textContent=fmtKoreanDate(getNextSunday(today));handleCheckThisWeek();}
+  if(sunday){const today=new Date();$('plannerToday').textContent=fmtKoreanDate(today);handleCheckThisWeek();}
 }
 
 function initApp(){
