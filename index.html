@@ -395,6 +395,7 @@ async function handleCheckThisWeek(){
   }
   noteLoading=false;
   if(failure&&!fromCache){
+    $('plannerNext').textContent='확인 불가';
     setNoteMeta('불러오기 실패','Google 시트에 연결하지 못했습니다.');
     $('plannerStatus').className='planner-status warn';
     $('plannerStatus').textContent=`Google 시트의 NOTE를 불러오지 못했습니다 (${failure.message}). 인터넷 연결을 확인한 뒤 ‘다가오는 미사 확인하기’를 다시 눌러 주세요.`;
